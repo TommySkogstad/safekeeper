@@ -17,19 +17,37 @@ name: Auto-merge
 # "Allow auto-merge" maa vaere enablet i repo-settings (gh repo edit
 # --enable-auto-merge), og main maa ha branch-protection med required
 # status checks for at native auto-merge skal kunne koe opp.
+#
+# Offentlig repo: `pull_request`, ikke `pull_request_target`. Fra 2026-12-02
+# blokkerer GitHub `pull_request_target` som standard i offentlige repoer
+# (runs faar `startup_failure`), saa denne workflowen sto stille fra
+# 2026-12-07 til den ble flyttet. PR-er fra forks hoppes over: de faar ingen
+# secrets og skal uansett ikke auto-merges.
+#
+# Token: grunnmur-access App naar secreten finnes (egne branches, merge-en
+# fyrer push-workflows paa main). Dependabot-kjoeringer faar ikke Actions-
+# secrets og repoet har ingen Dependabot-secrets, saa de bruker GITHUB_TOKEN
+# med skrivetilgang fra `permissions` under (GitHubs eget Dependabot-
+# auto-merge-oppsett). Merge med GITHUB_TOKEN fyrer ikke push-workflows paa
+# main; neste push kjoerer dem.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review, synchronize]
 
 permissions:
   contents: write
+  # Uten denne lukkes ikke saken som PR-en viser til med «Fixes #N» naar
+  # merge-en gaar med GITHUB_TOKEN. Jobben sjekker ikke ut kode fra PR-en,
+  # saa rettighetene brukes bare av `gh pr merge`.
+  issues: write
   pull-requests: write
 
 jobs:
   enable-auto-merge:
     if: |
-      github.event.pull_request.draft == false && (
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository && (
         github.actor == 'dependabot[bot]' ||
         startsWith(github.head_ref, 'auto/') ||
         startsWith(github.head_ref, 'fix/') ||
@@ -45,26 +63,34 @@ jobs:
         startsWith(github.head_ref, 'revert/')
       )
     runs-on: ubuntu-latest
+    env:
+      # secrets-konteksten er ikke tilgjengelig i `if:`, derfor via env.
+      HAS_APP_KEY: ${{ secrets.GRUNNMUR_APP_KEY != '' }}
     steps:
       - name: Generate App token
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3
+        if: env.HAS_APP_KEY == 'true'
+        # Feiler token-mintingen faller merge-steget tilbake til GITHUB_TOKEN.
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.GRUNNMUR_APP_ID }}
           private-key: ${{ secrets.GRUNNMUR_APP_KEY }}
 
       - name: Enable auto-merge
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           PR_NUM: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
+          if [ -n "${{ steps.app-token.outputs.token }}" ]; then
+            echo "Token: grunnmur-access App"
+          else
+            echo "Token: GITHUB_TOKEN (Dependabot eller manglende App-secret)"
+          fi
           echo "Enabling auto-merge for PR #${PR_NUM} (actor=${{ github.actor }}, branch=${{ github.head_ref }})"
-          # --repo flagget gjor at gh ikke trenger en lokal git checkout. Uten
-          # det feilet workflowen tidligere med "not a git repository" siden
-          # vi ikke kjorer actions/checkout (unodig for ren API-operasjon).
-          # `--auto` koer opp merge naar branch-protection-krav er oppfylt.
-          # Hvis ingen branch-protection finnes, faller vi tilbake til umiddelbar
-          # merge (forutsatt at PR er mergeable og CI groenn akkurat naa).
+          # --repo: gh trenger ingen lokal checkout. --auto koer opp merge
+          # naar branch-protection-krav er oppfylt; uten protection faller vi
+          # tilbake til umiddelbar merge.
           gh pr merge "$PR_NUM" --repo "$REPO" --auto --merge --delete-branch \
             || gh pr merge "$PR_NUM" --repo "$REPO" --merge --delete-branch
