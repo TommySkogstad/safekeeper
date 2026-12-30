@@ -22,7 +22,7 @@ Alt styres via miljovariabler - ingen prosjektspesifikk kode.
   <img src="docs/visuelt/backupkjeden.gif" alt="Animasjon: cron starter jobben, pg_dump tar ut databasen, dumpen komprimeres og krypteres med GPG, fila sjekkes for størrelse og prøvedekrypteres, lagres med SHA256-sum på NAS og lastes opp til offsite-lagring med SFTP; deretter går filkatalogen samme vei, og ved feil sendes et ntfy-varsel" width="720">
 </picture>
 
-Hver kjøring følger samme kjede. Cron i containeren starter jobben (standard kl. 05:00, og én gang ved oppstart), `pg_dump` tar ut databasen, og dumpen komprimeres og krypteres med GPG før den skrives til disk. Fila må være over minstestørrelsen og la seg dekryptere, ellers slettes den og jobben feiler. Godkjent backup blir liggende på NAS sammen med en SHA256-sum og lastes opp til offsite-lagring med inntil tre forsøk. Er `FILES_DIR` satt, går filkatalogen samme vei etterpå. Backuper eldre enn `BACKUP_RETENTION_DAYS` ryddes bort begge steder, og feiler noe, sendes et ntfy-varsel. ([MP4](docs/visuelt/backupkjeden.mp4), kilde i [`docs/visuelt/kilder/`](docs/visuelt/kilder/).)
+Hver kjøring følger samme kjede. Cron i containeren starter jobben (standard kl. 05:00, og én gang ved oppstart), `pg_dump` tar ut databasen, og dumpen komprimeres og krypteres med GPG før den skrives til disk. Fila må være over minstestørrelsen og la seg dekryptere, ellers slettes den og jobben feiler. Godkjent backup blir liggende på NAS sammen med en SHA256-sum og lastes opp til offsite-lagring med inntil tre forsøk. Er `FILES_DIR` satt, går filkatalogen samme vei etterpå. Backuper eldre enn `BACKUP_RETENTION_DAYS` ryddes bort begge steder, og feiler backupen eller opplastingen, sendes et ntfy-varsel. ([MP4](docs/visuelt/backupkjeden.mp4), kilde i [`docs/visuelt/kilder/`](docs/visuelt/kilder/).)
 
 ## Sikkerhet
 
@@ -31,7 +31,7 @@ Hver kjøring følger samme kjede. Cron i containeren starter jobben (standard k
 - **GPG-passphrase**: Via file descriptor (ikke synlig i `ps`)
 - **SSH**: alltid `StrictHostKeyChecking=yes` — default mot verifiserte Hetzner-flåtenøkler bakt inn som `/etc/ssh/ssh_known_hosts`, evt. overstyrt med `HETZNER_HOST_KEY` (én pinnet linje). Ingen TOFU i noen modus (#190)
 - **Filpermisjon**: `chmod 600` pa alle backup-filer og checksum-filer
-- **Cleanup**: Sensitive filer (SSH-nokkel, pgpass) ryddes opp via trap ved avslutning
+- **Cleanup**: Sensitive filer (SSH-nokkel, pgpass) ryddes opp via trap ved avslutning, og før cron-demonen startes
 
 ## Miljovariabler
 
@@ -194,6 +194,8 @@ Varslingen inneholder:
 - Projekt-navn (`PROJECT_NAME`)
 - `Priority: urgent` — sikrer at varsling oppfattes som høyt prioritert
 - `Tags: rotating_light` — rødt lys emoji for synlighet
+
+Offsite-opplasting som feiler etter alle forsøk gir ett varsel per kjøring. Den lokale backupen er da intakt, og healthcheck-en forblir grønn, så ntfy er varselet om at offsite-kopien mangler.
 
 **Feilhåndtering**: Hvis ntfy-varsling feiler (f.eks. nettverksfeil, ugyldig URL), loggtes det som en `ADVARSEL`. Varslingsfeil stopper IKKE backup-operasjonen — kun databasen/fil-backup-feilen gjør det.
 
