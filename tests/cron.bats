@@ -55,6 +55,14 @@ teardown() {
     grep -q "export BACKUP_ENCRYPTION_KEY=" "$SAFEKEEPER_ENV_FILE"
 }
 
+@test "safekeeper.env tar med egendefinert MIN_BACKUP_SIZE_BYTES" {
+    export MIN_BACKUP_SIZE_BYTES=1
+    run bash "$SAFEKEEPER_ROOT/backup-entrypoint.sh"
+    [ "$status" -eq 0 ]
+
+    grep -q "^export MIN_BACKUP_SIZE_BYTES=1$" "$SAFEKEEPER_ENV_FILE"
+}
+
 @test "safekeeper.env har chmod 600" {
     run bash "$SAFEKEEPER_ROOT/backup-entrypoint.sh"
     [ "$status" -eq 0 ]
