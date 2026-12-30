@@ -493,7 +493,7 @@ main() {
         _sk_key="${_sk_line%%=*}"
         _sk_val="${_sk_line#*=}"
         printf "export %s=%q\n" "$_sk_key" "$_sk_val"
-    done < <(env | grep -E '^(PROJECT_NAME|DB_|BACKUP_|FILES_DIR|HETZNER_|NTFY_|TZ)[^=]*=') > "$SAFEKEEPER_ENV_FILE"
+    done < <(env | grep -E '^(PROJECT_NAME|DB_|BACKUP_|MIN_BACKUP_SIZE_BYTES|FILES_DIR|HETZNER_|NTFY_|TZ)[^=]*=') > "$SAFEKEEPER_ENV_FILE"
     chmod 600 "$SAFEKEEPER_ENV_FILE"
     echo "$BACKUP_SCHEDULE . $SAFEKEEPER_ENV_FILE; /usr/local/bin/backup-entrypoint.sh backup >> /var/log/backup.log 2>&1" > "$CRONTAB_FILE"
 
