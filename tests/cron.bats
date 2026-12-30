@@ -76,3 +76,16 @@ teardown() {
     source "$SAFEKEEPER_ENV_FILE"
     [ "$BACKUP_ENCRYPTION_KEY" = "nokkel'med'enkle" ]
 }
+
+@test "sensitive tempfiler ryddes foer exec crond" {
+    local isolated_tmpdir
+    isolated_tmpdir="$(mktemp -d)"
+
+    TMPDIR="$isolated_tmpdir" run bash "$SAFEKEEPER_ROOT/backup-entrypoint.sh"
+    [ "$status" -eq 0 ]
+
+    local leftover
+    leftover=$(find "$isolated_tmpdir" -type f)
+    rm -rf "$isolated_tmpdir"
+    [ -z "$leftover" ]
+}

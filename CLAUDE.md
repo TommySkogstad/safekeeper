@@ -57,7 +57,7 @@ Docker Compose (per app)
 9. Opprydding av gamle backups (lokalt + Hetzner)
 10. Eventuell fil-backup (hvis `FILES_DIR` er satt) — samme operasjoner som ovenfor
 11. Skriv `/tmp/last-backup-success` med timestamp (kun hvis BÅDE database-backup OG fil-backup er vellykkede)
-12. Ved backup-feil: send proaktiv ntfy-varsling (hvis `NTFY_URL` er satt)
+12. Ved backup-feil, inkludert offsite-opplasting som gir opp: send proaktiv ntfy-varsling (hvis `NTFY_URL` er satt)
 
 **Lås mot parallell kjøring:** Før en backup starter tar `backup-entrypoint.sh` en eksklusiv `flock`-lås på `BACKUP_LOCK_FILE` (default `/tmp/safekeeper-${PROJECT_NAME}.lock`). Holder en annen kjøring allerede låsen, logges en `ADVARSEL` og kjøringen hopper over — to samtidige dumper mot samme database unngås. Låse-fd-en frigis eksplisitt før `exec crond` slik at cron-demonen ikke arver låsen og blokkerer alle fremtidige planlagte kjøringer. Dekket av `tests/locking.bats`.
 
@@ -161,7 +161,7 @@ Kryptering er **pakrevd** - backup feiler med feilmelding hvis `BACKUP_ENCRYPTIO
 
 ### Opprydding
 
-Sensitive filer ryddes opp via `trap EXIT`:
+Sensitive filer ryddes opp via `trap EXIT`, og eksplisitt før `exec crond` (trapen kjører ikke etter `exec`):
 - SSH-nokkel (mktemp-fil)
 - `.pgpass`-fil (mktemp-fil)
 - Pinnet known_hosts-fil (mktemp-fil, kun naar `HETZNER_HOST_KEY` er satt — public nokkelmateriale, ikke hemmelig, men ryddes for konsistent hygiene)
@@ -205,7 +205,8 @@ openssl rand -base64 32
 
 Når `NTFY_URL` er konfigurert, sender safekeeper en ntfy-varsling umiddelbart ved backup-feil:
 
-- **Trigger**: Backup-feil (database, fil-backup, eller offsite-opplasting)
+- **Trigger**: Backup-feil (database, fil-backup, eller offsite-opplasting). Feil som går via `error()` varsler der; andre avbrudd (`set -e`, f.eks. `pg_dump`, `gpg` eller `tar`) varsles fra EXIT-trapen
+- **Offsite-feil**: Varsles etter siste mislykkede forsøk, maks ett varsel per kjøring. Lokal backup er intakt, og `/tmp/last-backup-success` skrives fortsatt — healthcheck fanger altså ikke offsite-feil
 - **Kanal**: ntfy.sh-URL (f.eks. `http://ntfy.tommytv.no/safekeeper` eller `https://ntfy.sh/mytopic`)
 - **Innhold**: Feilmelding med projekt-navn, Priority=urgent, Tag=rotating_light (rødt lys emoji)
 - **Hvis NTFY_URL er tom**: Ingen varsling sendes

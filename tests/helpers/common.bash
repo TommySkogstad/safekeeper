@@ -16,10 +16,10 @@ setup_stubs() {
 }
 
 # Laster backup-entrypoint.sh som bibliotek uten main og uten set -euo pipefail
-# (set -euo pipefail og trap cleanup EXIT forstyrrer BATS sin feilhåndtering i testsuiten).
+# (set -euo pipefail og trap on_exit EXIT forstyrrer BATS sin feilhåndtering i testsuiten).
 load_backup_lib() {
     local stripped
-    stripped=$(sed 's|^main "\$@".*$|:|; s|^set -euo pipefail.*$|:|; s|^trap cleanup EXIT.*$|:|' "$SAFEKEEPER_ROOT/backup-entrypoint.sh")
+    stripped=$(sed 's|^main "\$@".*$|:|; s|^set -euo pipefail.*$|:|; s|^trap on_exit EXIT.*$|:|' "$SAFEKEEPER_ROOT/backup-entrypoint.sh")
     eval "$stripped"
     echo "dummy-ssh-key" > "$SSH_KEY"
 }

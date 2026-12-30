@@ -68,7 +68,12 @@ notify_ntfy() {
         "${NTFY_URL}" 2>/dev/null || log "ADVARSEL: ntfy-varsling feilet (exit $?) — sjekk NTFY_URL og nettverkstilgang"
 }
 
-error() { log "ERROR: $1" >&2; notify_ntfy "$1"; exit 1; }
+error() { log "ERROR: $1" >&2; notify_ntfy "$1"; FAILURE_NOTIFIED=1; exit 1; }
+
+# Hindrer doble varsler: error() har allerede varslet naar EXIT-trapen kjorer,
+# og offsite-feil varsles kun en gang per kjoring (inntil 4 filer lastes opp)
+FAILURE_NOTIFIED=0
+OFFSITE_NOTIFIED=0
 
 # SSH-nokkel via mktemp (ryddes opp via trap)
 SSH_KEY=$(mktemp)
@@ -97,9 +102,20 @@ cleanup() {
             || log "ADVARSEL: Klarte ikke slette korrupt backup-fil ${CURRENT_BACKUP_FILE} — sjekk rettigheter"
     fi
 }
+# Varsler om avbrudd som ikke gaar via error() — set -e stopper skriptet direkte
+# naar f.eks. pg_dump, gpg eller tar feiler
+on_exit() {
+    local exit_code=$?
+    cleanup
+    if [[ $exit_code -ne 0 ]] && [[ $FAILURE_NOTIFIED -eq 0 ]]; then
+        local under=""
+        [[ -n "${CURRENT_BACKUP_FILE:-}" ]] && under=" under $(basename "$CURRENT_BACKUP_FILE")"
+        notify_ntfy "Backup avbrutt med exit-kode ${exit_code}${under} — se loggen"
+    fi
+}
 # Registreres FOR HETZNER_HOST_KEY-validering under, slik at en tidlig error()/exit
 # (f.eks. ugyldig nokkelformat) fortsatt rydder opp SSH_KEY/KNOWN_HOSTS_FILE (#190 QA-funn).
-trap cleanup EXIT
+trap on_exit EXIT
 
 # Host-key-verifisering er alltid streng: default matcher de innbakte
 # flaatenoklene i /etc/ssh/ssh_known_hosts (global known_hosts leses av ssh/sftp
@@ -385,6 +401,10 @@ upload_with_retry() {
         fi
     done
     log "ADVARSEL: Hetzner-opplasting feilet etter $max_retries forsok. Lokal backup er intakt."
+    if [[ $OFFSITE_NOTIFIED -eq 0 ]]; then
+        notify_ntfy "Offsite-opplasting av $(basename "$backup_file") feilet etter $max_retries forsok. Lokal backup er intakt."
+        OFFSITE_NOTIFIED=1
+    fi
 }
 
 backup_files() {
@@ -479,6 +499,9 @@ main() {
 
     # Frigir flock-låsen før exec crond — ellers arver crond fd-en og blokkerer alle fremtidige cron-kjøringer.
     exec {LOCK_FD}>&-
+
+    # exec erstatter shellet, saa EXIT-trapen kjorer aldri — rydd opp eksplisitt
+    cleanup
 
     log "Starter cron daemon..."
     exec crond -f -l 2

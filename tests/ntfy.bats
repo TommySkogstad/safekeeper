@@ -81,3 +81,58 @@ teardown() {
     [ "$status" -ne 0 ]
     [[ "$output" == *"ADVARSEL"*"ntfy"* ]]
 }
+
+@test "pg_dump-feil (set -e) sender ett ntfy-varsel" {
+    export NTFY_URL="http://ntfy.test/safekeeper"
+    export STUB_PGDUMP_FAIL=1
+
+    run bash "$SAFEKEEPER_ROOT/backup-entrypoint.sh" backup
+    [ "$status" -ne 0 ]
+
+    [ "$(wc -l < "$WGET_CALL_LOG")" -eq 1 ]
+}
+
+@test "gpg-feil under kryptering (set -e) sender ett ntfy-varsel" {
+    export NTFY_URL="http://ntfy.test/safekeeper"
+    export STUB_GPG_FAIL=1
+
+    run bash "$SAFEKEEPER_ROOT/backup-entrypoint.sh" backup
+    [ "$status" -ne 0 ]
+
+    [ "$(wc -l < "$WGET_CALL_LOG")" -eq 1 ]
+}
+
+@test "feil som gaar via error() sender bare ett ntfy-varsel" {
+    export NTFY_URL="http://ntfy.test/safekeeper"
+    export STUB_PGISREADY_FAIL=always
+    export DB_WAIT_TIMEOUT=4
+
+    run bash "$SAFEKEEPER_ROOT/backup-entrypoint.sh" backup
+    [ "$status" -ne 0 ]
+
+    [ "$(wc -l < "$WGET_CALL_LOG")" -eq 1 ]
+}
+
+@test "vellykket backup sender ingen ntfy-varsling" {
+    export NTFY_URL="http://ntfy.test/safekeeper"
+
+    run bash "$SAFEKEEPER_ROOT/backup-entrypoint.sh" backup
+    [ "$status" -eq 0 ]
+
+    [ ! -s "$WGET_CALL_LOG" ]
+}
+
+@test "mislykket offsite-opplasting sender ett ntfy-varsel per kjoring" {
+    export NTFY_URL="http://ntfy.test/safekeeper"
+    export HETZNER_HOST=hetzner.example
+    export HETZNER_USER=u12345
+    export STUB_SFTP_PUT_FAIL=1
+    load_backup_lib
+
+    # run_backup laster opp baade backup og checksum-fil — begge feiler
+    run run_backup
+    [ "$status" -eq 0 ]
+
+    [ "$(wc -l < "$WGET_CALL_LOG")" -eq 1 ]
+    [[ "$(cat "$WGET_CALL_LOG")" == *"Offsite-opplasting"* ]]
+}
